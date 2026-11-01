@@ -1,0 +1,182 @@
+---
+title: "TAREA_PRÁCTICA_EXPRESIÓN_GÉNICA"
+author: "MARIANA SÁNCHEZ"
+date: "2026-10-29"
+output: html_document
+---
+
+```{r}
+# CARGAR PAQUETES
+cat("\nCargando paquetes...\n")
+paquetes <- c("ggplot2", "pheatmap", "dplyr")
+install.packages(paquetes[!(paquetes %in% installed.packages()[,"Package"])], quiet = TRUE)
+lapply(paquetes, library, character.only = TRUE)
+```
+
+
+```{r}
+
+#---------------------------------------- CREAR DATOS ----------------------------------------
+
+cat("\nCreando datos de ejemplo para tesis agroalimentaria (Producción lechera)...\n")
+
+datos_leche <- data.frame(
+  Raza = rep(c("Holstein", "Jersey"), each = 50),
+  Tratamiento = rep(rep(c("Forraje", "Granos"), each = 25), times = 2),
+  
+  # Rendimiento de leche (L/día) simulado con promedios típicos por raza
+  Rendimiento_L_dia = c(
+    rnorm(25, mean = 28, sd = 3.5), # Holstein x Forraje
+    rnorm(25, mean = 35, sd = 4.0), # Holstein x Granos
+    rnorm(25, mean = 20, sd = 2.5), # Jersey x Forraje
+    rnorm(25, mean = 25, sd = 3.0)  # Jersey x Granos
+  ),
+  
+  # Expresión génica (unidades relativas de expresión)
+  Expresion_Gen = c(
+    rnorm(50, mean = 11.5, sd = 2.0), # Holstein
+    rnorm(50, mean = 9.8, sd = 1.5)   # Jersey
+  )
+)
+
+
+# Visualizar estructura de los datos creados
+str(datos_leche)
+head(datos_leche)
+```
+
+```{r}
+
+#-------------------------------------1. SCATTER PLOT ---------------------------------------
+
+cat("\n2. Scatter Plot: Rendimiento de Leche vs Expresión Génica...\n")
+
+ggplot(datos_leche, aes(x = Rendimiento_L_dia, y = Expresion_Gen, color = Raza)) +
+  geom_point(size = 4, alpha = 0.8) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(
+    title = "Relación entre Rendimiento de Leche y Expresión Génica por Raza",
+    x = "Rendimiento de Leche (L/día)",
+    y = "Nivel de Expresión Génica",
+  ) +
+  theme_minimal()
+```
+
+```{r}
+#------------------------------------- 2. HEATMAP -------------------------------------------
+cat("\n5. Heatmap de Expresión Génica en Ganado Lechero...\n")
+
+# Crear una matriz de expresión simulada (ej. 10 genes y 6 vacas/muestras)
+matriz_exp_leche <- matrix(rnorm(60, mean = 10, sd = 2.5), nrow = 10)
+rownames(matriz_exp_leche) <- paste("Gen_Lechero", 1:10)
+colnames(matriz_exp_leche) <- paste("Vaca", 1:6)
+
+# Generar el mapa de calor
+pheatmap(matriz_exp_leche, 
+         main = "Heatmap de Expresión Génica en Ganado Lechero",
+         color = colorRampPalette(c("blue", "white", "red"))(50))
+
+```
+
+```{r}
+#------------------------------------- 3. VOLCANO PLOT --------------------------------------
+cat("\n6. Volcano Plot: Expresión Diferencial en Ganado Lechero...\n")
+
+set.seed(123)
+n_genes <- 1500
+volcano_data_leche <- data.frame(
+  Gen = paste0("Gen_Lechero_", 1:n_genes),
+  logFC = rnorm(n_genes, 0, 1.5),
+  p_val = runif(n_genes, 0.00001, 1)
+)
+volcano_data_leche$negLogP <- -log10(volcano_data_leche$p_val)
+
+# Definir umbrales de corte
+fc_umbral <- 1.0
+p_umbral <- 1.30103 # Equivalente a -log10(0.05)
+
+# Clasificar en 3 grupos
+volcano_data_leche$Categoria <- "Not sig"
+volcano_data_leche$Categoria[volcano_data_leche$logFC > fc_umbral & volcano_data_leche$negLogP > p_umbral] <- "Up regulated"
+volcano_data_leche$Categoria[volcano_data_leche$logFC < -fc_umbral & volcano_data_leche$negLogP > p_umbral] <- "Down regulated"
+volcano_data_leche$Categoria <- factor(volcano_data_leche$Categoria, levels = c("Down regulated", "Not sig", "Up regulated"))
+
+# Conteo por categoría para la leyenda
+n_down <- sum(volcano_data_leche$Categoria == "Down regulated")
+n_notsig <- sum(volcano_data_leche$Categoria == "Not sig")
+n_up <- sum(volcano_data_leche$Categoria == "Up regulated")
+
+# Seleccionar los genes más destacados para etiquetar
+genes_top_leche <- volcano_data_leche %>%
+  filter(Categoria != "Not sig") %>%
+  arrange(desc(negLogP)) %>%
+  head(8)
+
+# Generar gráfico con ggplot2
+ggplot(volcano_data_leche, aes(x = logFC, y = negLogP, color = Categoria)) +
+  geom_point(alpha = 0.6, size = 2) +
+  scale_color_manual(
+    values = c("Down regulated" = "#56B4E9", "Not sig" = "grey80", "Up regulated" = "#E69F00"),
+    labels = c(
+      paste0("Down regulated (", n_down, ")"),
+      paste0("Not sig (", n_notsig, ")"),
+      paste0("Up regulated (", n_up, ")")
+    )
+  ) +
+  geom_vline(xintercept = c(-fc_umbral, fc_umbral), linetype = "dashed", color = "black", linewidth = 0.4) +
+  geom_hline(yintercept = p_umbral, linetype = "dashed", color = "black", linewidth = 0.4) +
+  geom_text(data = genes_top_leche, aes(label = Gen), color = "red", size = 3.5, vjust = -0.8, check_overlap = TRUE) +
+  labs(
+    title = "Volcano Plot - Expresión Diferencial en Ganado Lechero",
+    subtitle = "Holstein_vs_Jersey (Efecto de Dieta / Raza)",
+    x = expression(log[2] * "(Fold Change)"),
+    y = expression(-log[10] * "(P-value)")
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    legend.title = element_blank(),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5, face = "italic")
+  )
+```
+
+```{r}
+#-------------------------------- 4. HISTOGRAMA DEL CONTENIDO DE GC (%) ----------------------
+cat("\n7. Histograma: Distribución del Contenido de Guanina y Citosina (GC)...\n")
+
+set.seed(42)
+n_secuencias <- 1000
+
+# Crear datos simulados de porcentaje de GC 
+datos_gc <- data.frame(
+  Secuencia = paste0("Seq_", 1:n_secuencias),
+  Raza = rep(c("Holstein", "Jersey"), each = n_secuencias / 2),
+  GC_Percent = c(
+    rnorm(n_secuencias / 2, mean = 51.5, sd = 3.0), # Holstein
+    rnorm(n_secuencias / 2, mean = 50.2, sd = 3.3)  # Jersey
+  )
+)
+
+# Generar el histograma con ggplot2
+ggplot(datos_gc, aes(x = GC_Percent, fill = Raza)) +
+  geom_histogram(alpha = 0.7, position = "identity", bins = 35, color = "white", linewidth = 0.2) +
+  scale_fill_manual(values = c("Holstein" = "#2b5c8f", "Jersey" = "#e07a5f")) +
+  labs(
+    title = "Distribución del Contenido de Guanina y Citosina (GC)",
+    subtitle = "Comparativa de perfiles genómicos / transcriptómicos por Raza",
+    x = "Contenido de GC (%)",
+    y = "Frecuencia (Número de secuencias)",
+    fill = "Raza"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    legend.title = element_blank(),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5, face = "italic")
+  )
+```
+
